@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Mapa - Taxímetro SJ</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    /* Global box-sizing and mobile adjustments */
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { width: 100%; overflow-x: hidden; }
+    @media (max-width: 480px) {
+      html { font-size: 14px; }
+      body { -webkit-text-size-adjust: 100%; }
+
+      /* Container fit to viewport */
+      .max-w-3xl { max-width: 98% !important; padding: 0.6rem !important; }
+
+      /* Header wrap and readable title */
+      .flex.items-center.gap-3.mb-3 { flex-wrap: wrap; gap: 0.5rem !important; }
+      .font-black.text-xl { font-size: 1.15rem !important; }
+
+      /* Form grid collapse to single column */
+      .mb-3.grid.grid-cols-1.sm\:grid-cols-3.gap-3 { grid-template-columns: 1fr !important; gap: 0.6rem !important; }
+      .col-span-2, .col-span-3 { width: 100% !important; }
+
+      /* Inputs and buttons: larger hit area */
+      input, button { font-size: 15px !important; padding: 0.65rem 0.75rem !important; border-radius: 10px !important; }
+      input.p-3, .p-3 { padding: 0.6rem !important; }
+      #btnSearch, #locateBtn { min-height: 44px !important; }
+
+      /* Stack the small button group vertically and make buttons full width */
+      .mb-3 .flex.gap-2 { flex-direction: column !important; gap: 0.5rem !important; }
+      .mb-3 .flex.gap-2 button { width: 100% !important; }
+
+      /* Ajustes Leaflet para não sobrepor aos menus na tela inteira */
+      .leaflet-top { top: 160px !important; }
+      .leaflet-bottom { bottom: 80px !important; }
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-white overflow-hidden h-[100dvh] w-full relative">
+  
+  <!-- MAPA FULLSCREEN -->
+  <div id="map" class="absolute inset-0 z-[0] w-full h-full"></div>
+
+  <!-- UI TOPO (SOBREPOSTA) -->
+  <div class="absolute top-0 left-0 w-full p-4 z-[10] flex flex-col gap-2 pointer-events-none">
+    
+    <!-- LINHA 1: Stats + Voice + Search -->
+    <div class="flex justify-between items-center pointer-events-auto gap-2 w-full max-w-2xl mx-auto">
+      
+      <!-- STATS COMPACTOS -->
+      <div id="statsBadge" class="hidden flex-1 h-[48px] px-3 bg-slate-900/90 backdrop-blur border border-slate-700 rounded-xl items-center justify-between shadow-lg overflow-hidden">
+        <div class="flex flex-col min-w-0 pr-2">
+          <span class="text-[8px] sm:text-[9px] text-slate-400 font-bold uppercase tracking-wider">Dist / Tempo</span>
+          <span id="distance" class="font-bold text-[11px] sm:text-xs text-white truncate">-</span>
+        </div>
+        <div class="flex flex-col text-right border-l border-slate-700 pl-2 min-w-0">
+          <span class="text-[8px] sm:text-[9px] text-slate-400 font-bold uppercase tracking-wider">Tarifa</span>
+          <span id="estimate" class="font-black text-[12px] sm:text-sm text-yellow-400 truncate">-</span>
+        </div>
+      </div>
+
+      <!-- BOTÕES AÇÃO -->
+      <div class="flex gap-2 ml-auto shrink-0">
+        <button id="btnVoice" class="w-12 h-12 flex items-center justify-center bg-slate-900/90 backdrop-blur border border-slate-700 rounded-xl text-xl shadow-lg active:scale-95 transition-all">
+          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="22"></line></svg>
+        </button>
+        <button id="btnToggleSearch" class="min-h-[48px] px-3 sm:px-4 bg-slate-900/90 backdrop-blur border border-slate-700 rounded-xl font-bold text-sm sm:text-base shadow-lg active:scale-95 transition-all flex items-center gap-2">
+          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+          Buscar
+        </button>
+        <div id="appNavButtons" class="hidden gap-2">
+          <button id="btnWaze" class="min-w-[48px] min-h-[48px] flex items-center justify-center bg-sky-500 text-white rounded-xl shadow-lg active:scale-95 transition-all" title="Abrir no Waze">
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="3 11 22 2 13 21 11 13 3 11"></polygon></svg>
+          </button>
+          <button id="btnGmaps" class="min-w-[48px] min-h-[48px] flex items-center justify-center bg-white text-slate-900 rounded-xl shadow-lg active:scale-95 transition-all" title="Abrir no Google Maps">
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- LINHA 2: Definir Destino -->
+    <div id="navButtons" class="hidden pointer-events-auto flex gap-2 w-full max-w-2xl mx-auto mt-2">
+      <button id="goBtn" class="flex-1 min-h-[44px] bg-green-600 text-white rounded-xl font-black text-sm uppercase tracking-widest shadow-lg active:scale-95 transition-all">Definir Destino</button>
+    </div>
+
+    <!-- CAIXA DE PESQUISA COLAPSÁVEL -->
+    <div id="searchPanel" class="hidden pointer-events-auto bg-slate-900/95 backdrop-blur-md p-4 rounded-2xl border border-slate-700 shadow-2xl flex flex-col gap-3 transition-all max-w-2xl mx-auto w-full">
+      <div class="flex gap-2">
+        <input id="search" placeholder="Digite o endereço completo..." class="flex-1 min-h-[48px] p-4 rounded-xl bg-slate-800 text-base font-medium border border-slate-700 focus:outline-none focus:border-blue-500 transition-colors" autocomplete="off" />
+        <button id="locateBtn" class="min-h-[48px] px-4 bg-slate-700 rounded-xl text-base shadow-lg active:scale-95 transition-all flex items-center justify-center" title="Meu Local">
+          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><circle cx="12" cy="12" r="3"></circle></svg>
+        </button>
+      </div>
+      <ul id="suggestions" class="max-h-48 overflow-y-auto bg-slate-800 rounded-xl hidden flex-col divide-y divide-slate-700 border border-slate-700"></ul>
+      <input id="address" class="w-full p-3 rounded-xl bg-slate-800/50 text-xs font-bold text-slate-400 border border-slate-700/50 truncate" readonly placeholder="Nenhum destino selecionado" />
+    </div>
+
+    
+  </div>
+
+  <!-- UI RODAPÉ (SOBREPOSTA) -->
+  <div class="absolute bottom-0 left-0 w-full p-4 z-[10] pointer-events-none flex justify-start">
+    <button onclick="history.back()" class="pointer-events-auto min-h-[48px] px-6 bg-slate-900/90 backdrop-blur border border-slate-700 rounded-xl text-base font-bold shadow-lg active:scale-95 transition-all flex items-center justify-center gap-2">
+      <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg>
+      Voltar
+    </button>
+  </div>
+
+  <script>
+    // utilidades
+
+    const fmtMoney = v => v.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+
+    let map = L.map('map').setView([-15.7801, -47.9292], 13);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {attribution: '&copy; OSM'}).addTo(map);
+
+    let userMarker = null;
+    let chosenMarker = null;
+    let userPos = null;
+    let routeLine = null;
+    const addressInput = document.getElementById('address');
+    const distanceEl = document.getElementById('distance');
+    const estimateEl = document.getElementById('estimate');
+
+    function setUserMarker(lat,lng){
+      userPos = {lat,lng};
+      if(!userMarker) userMarker = L.marker([lat,lng],{draggable:false}).addTo(map).bindPopup('Eu aqui').openPopup();
+      else userMarker.setLatLng([lat,lng]);
+      map.setView([lat,lng], 15);
+      if(chosenMarker) updateInfo();
+    }
+
+    function setChosenMarker(lat,lng,displayName){
+      if(!chosenMarker) chosenMarker = L.marker([lat,lng],{draggable:true}).addTo(map).bindPopup(displayName||'Destino');
+      else { chosenMarker.setLatLng([lat,lng]); chosenMarker.getPopup().setContent(displayName||'Destino') }
+      if(displayName) addressInput.value = displayName;
+      chosenMarker.on('dragend', ()=>{
+        const p = chosenMarker.getLatLng(); reverseGeocode(p.lat,p.lng).then(name=>{ addressInput.value = name; updateInfo(); });
+      });
+      updateInfo();
+    }
+
+    async function reverseGeocode(lat,lng){
+      try{
+        const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`);
+        const j = await res.json();
+        return j.display_name || '';
+      } catch(e){ return '' }
+    }
+
+    async function search(q){
+      if (!navigator.onLine) {
+        alert('A busca de endereços não está disponível sem internet.');
+        return [];
+      }
+      try{
+        const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(q)}`);
+        const arr = await res.json();
+        return arr;
+      } catch(e){ return [] }
+    }
+
+    async function updateInfo(){
+      if(!userPos || !chosenMarker) return;
+      const p = chosenMarker.getLatLng();
+      
+      distanceEl.textContent = 'Calculando...';
+      estimateEl.textContent = '...';
+
+      try {
+        // OSRM utiliza longitude primeiro, depois latitude
+        const res = await fetch(`https://router.project-osrm.org/route/v1/driving/${userPos.lng},${userPos.lat};${p.lng},${p.lat}?overview=full&geometries=geojson`);
+        const data = await res.json();
+        
+        if (data.code !== 'Ok' || !data.routes || data.routes.length === 0) throw new Error('Rota não encontrada');
+
+        const route = data.routes[0];
+        const dist = route.distance; // em metros
+        const mins = Math.ceil(route.duration / 60); // duração em minutos
+
+        // Desenha a rota no mapa
+        if (routeLine) map.removeLayer(routeLine);
+        routeLine = L.geoJSON(route.geometry, { style: { color: '#3b82f6', weight: 5, opacity: 0.8 } }).addTo(map);
+        map.fitBounds(routeLine.getBounds(), { padding: [30, 30] });
+
+        distanceEl.textContent = `${(dist/1000).toFixed(2)} km • ~${mins} min`;
+
+        // estimativa exata usando config de base, km e minutos
+        const cfgRaw = localStorage.getItem('taxiConfigV2');
+        const cfg = cfgRaw ? JSON.parse(cfgRaw) : { b1:{base:6,km:3.5,min:0.8}, b2:{base:6,km:4.2,min:1} };
+        const bandeira = parseInt(localStorage.getItem('taxiBandeira')) || 1;
+        const active = bandeira === 1 ? cfg.b1 : cfg.b2;
+        
+        // Aplica o desconto da franquia inicial (1.2 km) na estimativa
+        const CHARGE_DISTANCE_THRESHOLD = 1200; 
+        const chargedDist = Math.max(0, dist - CHARGE_DISTANCE_THRESHOLD);
+        
+        const fare = active.base + ((chargedDist/1000) * active.km) + (mins * active.min);
+        estimateEl.textContent = fmtMoney(fare);
+
+        document.getElementById('navButtons').classList.remove('hidden');
+        document.getElementById('appNavButtons').classList.remove('hidden');
+        document.getElementById('appNavButtons').classList.add('flex');
+        document.getElementById('statsBadge').classList.remove('hidden');
+        document.getElementById('statsBadge').classList.add('flex');
+      } catch(e) {
+        distanceEl.textContent = 'Erro na rota';
+        estimateEl.textContent = '-';
+        if (routeLine) map.removeLayer(routeLine);
+        document.getElementById('navButtons').classList.add('hidden');
+        document.getElementById('appNavButtons').classList.add('hidden');
+        document.getElementById('appNavButtons').classList.remove('flex');
+        document.getElementById('statsBadge').classList.add('hidden');
+        document.getElementById('statsBadge').classList.remove('flex');
+      }
+    }
+
+    // get user location
+    if(navigator.geolocation){
+      navigator.geolocation.getCurrentPosition(pos=>{
+        setUserMarker(pos.coords.latitude,pos.coords.longitude);
+        // reverse for address
+        reverseGeocode(pos.coords.latitude,pos.coords.longitude).then(name=>{ addressInput.value = name; });
+      }, err=>{ console.warn(err) });
+    }
+
+    // locate button
+    document.getElementById('locateBtn').addEventListener('click', ()=>{
+      if(!navigator.geolocation) return alert('Geolocalização não suportada');
+      navigator.geolocation.getCurrentPosition(pos=>{
+        setUserMarker(pos.coords.latitude,pos.coords.longitude);
+      }, err=>{ alert('Erro ao obter localização'); });
+    });
+
+    // AUTOCOMPLETE DO ENDEREÇO
+    let searchTimeout;
+    const searchInput = document.getElementById('search');
+    const suggestionsBox = document.getElementById('suggestions');
+
+    searchInput.addEventListener('input', (e) => {
+      clearTimeout(searchTimeout);
+      const q = e.target.value.trim();
+      if (q.length < 3) {
+        suggestionsBox.classList.add('hidden');
+        return;
+      }
+      searchTimeout = setTimeout(async () => {
+        const res = await search(q);
+        suggestionsBox.innerHTML = '';
+        if (res && res.length) {
+          res.forEach(item => {
+            const li = document.createElement('li');
+            li.className = 'p-4 hover:bg-slate-700 cursor-pointer text-sm truncate font-medium text-white transition-colors';
+            li.textContent = item.display_name;
+            li.onclick = () => {
+              searchInput.value = item.display_name;
+              suggestionsBox.classList.add('hidden');
+              setChosenMarker(parseFloat(item.lat), parseFloat(item.lon), item.display_name);
+              map.setView([parseFloat(item.lat), parseFloat(item.lon)], 15);
+              document.getElementById('searchPanel').classList.add('hidden');
+            };
+            suggestionsBox.appendChild(li);
+          });
+          suggestionsBox.classList.remove('hidden');
+          suggestionsBox.classList.add('flex');
+        } else {
+          suggestionsBox.classList.add('hidden');
+        }
+      }, 600);
+    });
+
+    // CONTROLE DE EXIBIÇÃO DA PESQUISA
+    document.getElementById('btnToggleSearch').addEventListener('click', () => {
+      const panel = document.getElementById('searchPanel');
+      panel.classList.toggle('hidden');
+      if (!panel.classList.contains('hidden')) {
+        searchInput.focus();
+      }
+    });
+
+    // CONTROLE DE VOZ NO MAPA
+    document.getElementById('btnVoice').addEventListener('click', () => {
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRecognition) return alert('Reconhecimento de voz não suportado neste navegador.');
+      
+      const recognition = new SpeechRecognition();
+      recognition.lang = 'pt-BR';
+      
+      recognition.onstart = () => {
+        document.getElementById('btnVoice').classList.add('text-red-500', 'animate-pulse');
+      };
+      
+      recognition.onend = () => {
+        document.getElementById('btnVoice').classList.remove('text-red-500', 'animate-pulse');
+      };
+      
+      recognition.onresult = (event) => {
+        const transcript = event.results[0][0].transcript;
+        searchInput.value = transcript;
+        document.getElementById('searchPanel').classList.remove('hidden');
+        searchInput.dispatchEvent(new Event('input')); // Dispara o autocomplete
+      };
+      
+      recognition.start();
+    });
+
+    // click on map to choose
+    map.on('click', async (e) => {
+      const {lat,lng} = e.latlng;
+      const name = await reverseGeocode(lat,lng);
+      setChosenMarker(lat,lng,name);
+    });
+
+    document.getElementById('goBtn').addEventListener('click', ()=>{
+      if(!chosenMarker){ alert('Escolha um ponto no mapa ou pesquise um endereço.'); return; }
+      const p = chosenMarker.getLatLng();
+      const payload = { lat: p.lat, lng: p.lng, address: addressInput.value };
+      try{ localStorage.setItem('taxiPickup', JSON.stringify(payload)); } catch(e){}
+      // go back to main screen
+      window.location.href = 'index.html';
+    });
+
+    document.getElementById('btnWaze').addEventListener('click', ()=>{
+      if(!chosenMarker) return;
+      const p = chosenMarker.getLatLng();
+      window.open(`https://waze.com/ul?ll=${p.lat},${p.lng}&navigate=yes`, '_blank');
+    });
+
+    document.getElementById('btnGmaps').addEventListener('click', ()=>{
+      if(!chosenMarker) return;
+      const p = chosenMarker.getLatLng();
+      window.open(`https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}`, '_blank');
+    });
+
+  </script>
+</body>
+</html>

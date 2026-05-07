@@ -1,0 +1,21 @@
+{
+  "name": "Taxímetro SJ",
+  "short_name": "Taxi SJ",
+  "start_url": "index.html",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='115' fill='%230f172a'/%3E%3Cpath d='M150 350 L362 350 L362 380 L150 380 Z' fill='%23334155'/%3E%3Ctext x='256' y='280' font-family='sans-serif' font-weight='900' font-size='180' fill='%23eab308' text-anchor='middle'%3ESJ%3C/text%3E%3Ctext x='256' y='120' font-family='sans-serif' font-weight='bold' font-size='70' fill='%23f8fafc' text-anchor='middle' letter-spacing='10'%3ETAXI%3C/text%3E%3C/svg%3E",
+      "sizes": "192x192",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='115' fill='%230f172a'/%3E%3Cpath d='M150 350 L362 350 L362 380 L150 380 Z' fill='%23334155'/%3E%3Ctext x='256' y='280' font-family='sans-serif' font-weight='900' font-size='180' fill='%23eab308' text-anchor='middle'%3ESJ%3C/text%3E%3Ctext x='256' y='120' font-family='sans-serif' font-weight='bold' font-size='70' fill='%23f8fafc' text-anchor='middle' letter-spacing='10'%3ETAXI%3C/text%3E%3C/svg%3E",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

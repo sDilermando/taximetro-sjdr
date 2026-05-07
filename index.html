@@ -1,0 +1,930 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Taxímetro SJ PWA</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <style>
+    /* Global box-sizing and image handling */
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { width: 100%; overflow-x: hidden; -webkit-font-smoothing:antialiased; }
+    img, svg, canvas, iframe { max-width: 100%; height: auto; display: block; }
+
+    /* Mobile-only adjustments (≤480px) - preserve desktop behavior */
+    @media (max-width: 480px) {
+      /* Base typography tuned for small screens (minimum 14px) */
+      html { font-size: 16px; }
+      body { -webkit-text-size-adjust: 100%; padding-bottom: env(safe-area-inset-bottom); }
+
+      /* App-like header: compact, readable brand and tappable controls */
+      header { flex-wrap: wrap; gap: 0.5rem; padding: 0.6rem !important; align-items: center; }
+      header > .font-black { font-size: 1.2rem; line-height: 1; }
+
+      /* Header control buttons: keep minimum tappable area and consistent radius */
+      .w-12, .w-8, .w-10, .w-14 { width: auto !important; min-width: 48px !important; height: 48px !important; min-height: 48px !important; padding: 0.25rem !important; border-radius: 12px !important; }
+      .w-12, .w-8, .w-10 { font-size: 15px !important; }
+
+      /* Floating clocks and chips: bring them a bit inward to avoid cutoffs */
+      .fixed.left-4.top-4 { left: 0.5rem; top: 0.6rem; }
+      .fixed.right-4.bottom-4 { right: 0.5rem; bottom: calc(0.6rem + env(safe-area-inset-bottom)); }
+
+      /* Fare value: responsive sizing using clamp to avoid overflow */
+      .text-\[4\.5rem\] { font-size: clamp(2rem, 8vw, 4rem) !important; }
+      .sm\:text-\[6rem\] { font-size: clamp(2rem, 8vw, 4rem) !important; }
+
+      /* Stats row: stack vertically like a native app card */
+      main .flex.w-full.justify-between { flex-direction: column !important; align-items: stretch !important; gap: 0.5rem; padding-left: 0.75rem !important; padding-right: 0.75rem !important; }
+      main .flex.w-full.justify-between > div { width: 100% !important; border-left: none !important; border-right: none !important; padding: 0.5rem 0 !important; }
+      main .text-center .text-xl { font-size: 1.25rem !important; }
+
+      /* Main control button: prominent, full-width and native-sized touch target */
+      button.w-full.h-20 { height: 56px !important; min-height: 56px !important; padding: 0.5rem 1rem !important; font-size: 17px !important; border-radius: 14px !important; }
+
+      /* Modal dialogs and panels: occupy most of viewport with comfortable padding */
+      .bg-slate-900.w-full.max-w-md { max-width: 98% !important; padding: 1rem !important; border-radius: 14px !important; }
+      .bg-slate-900.w-full.max-w-lg { max-width: 98% !important; }
+
+      /* Forms: collapse multi-column grids into single column for readability */
+      .grid.grid-cols-3 { grid-template-columns: 1fr !important; gap: 0.6rem !important; }
+      .flex.gap-4 { flex-direction: column !important; gap: 0.6rem !important; }
+
+      /* Inputs, selects and small buttons: larger hit areas and rounded corners */
+      input, select, textarea { font-size: 15px !important; padding: 0.75rem !important; border-radius: 12px !important; }
+      input[type="time"], input[type="number"] { padding: 0.6rem !important; }
+      .w-full.bg-blue-600.py-4 { padding: 0.6rem !important; }
+
+      /* Toggle and small pills: increase tappable area */
+      .w-10.h-10, .w-14.h-7 { min-width: 44px !important; min-height: 44px !important; }
+
+      /* Summary sheet buttons: full width stack for clarity */
+      .fixed.inset-0 .bg-slate-900.w-full.max-w-md .flex { flex-direction: column !important; gap: 0.5rem; }
+      .fixed.inset-0 .bg-slate-900.w-full.max-w-md .flex > button { width: 100% !important; padding: 0.6rem !important; min-height: 48px !important; }
+
+      /* Reduce excessive paddings/margins that create a cramped feel */
+      .p-5, .p-6, .p-4, .p-3 { padding: 0.6rem !important; }
+      .mt-8, .mt-10 { margin-top: 0.6rem !important; }
+      .my-3 { margin-top: 0.4rem !important; margin-bottom: 0.4rem !important; }
+
+      /* Make sure icon buttons keep icons centered and sized */
+      svg[width], svg[height] { width: 20px !important; height: 20px !important; }
+
+      /* Ensure large rounded corners and shadows don't push outside viewport */
+      .rounded-3xl, .rounded-2xl { overflow: hidden; }
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-white">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useRef, useCallback } = React;
+
+    // --- ÍCONES ---
+    const IconPlay = () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>;
+    const IconSquare = () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect></svg>;
+    const IconSettings = () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>;
+    const IconList = () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg>;
+    const IconDots = () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="1.5"></circle><circle cx="19" cy="12" r="1.5"></circle><circle cx="5" cy="12" r="1.5"></circle></svg>;
+    const IconShare = () => <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line></svg>;
+    const IconInstall = () => <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>;
+    const IconUpdate = () => <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>;
+
+    // --- COMPONENTES OTIMIZADOS ---
+    const AddressLabel = ({ coords, fallback }) => {
+      const [address, setAddress] = useState('Buscando endereço...');
+      useEffect(() => {
+        if (!coords) { setAddress(fallback); return; }
+        let mounted = true;
+        fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${coords.lat}&lon=${coords.lng}`)
+          .then(r => r.json())
+          .then(d => {
+            if (mounted) {
+              const parts = [];
+              if (d.address) {
+                if (d.address.road) parts.push(d.address.road);
+                if (d.address.suburb) parts.push(d.address.suburb);
+                if (d.address.city || d.address.town || d.address.village) parts.push(d.address.city || d.address.town || d.address.village);
+              }
+              setAddress(parts.length > 0 ? parts.join(', ') : (d.display_name || fallback));
+            }
+          }).catch(() => { if (mounted) setAddress(fallback); });
+        return () => { mounted = false; };
+      }, [coords, fallback]);
+      return <span>{address}</span>;
+    };
+
+    // --- SPLASH SCREEN (TELA DE ABERTURA ANIMADA) ---
+    const SplashScreen = ({ onComplete }) => {
+      const [fade, setFade] = useState(false);
+      useEffect(() => {
+        const t1 = setTimeout(() => setFade(true), 1500); // Começa a sumir depois de 1.5s
+        const t2 = setTimeout(() => onComplete(), 2000); // Destrói o componente aos 2s
+        return () => { clearTimeout(t1); clearTimeout(t2); };
+      }, [onComplete]);
+
+      return (
+        <div className={`fixed inset-0 z-[100] bg-slate-950 flex flex-col items-center justify-center transition-opacity duration-500 ${fade ? 'opacity-0' : 'opacity-100'}`}>
+          <div className="relative animate-bounce">
+            <div className="text-center font-black text-6xl text-yellow-400 tracking-tighter leading-none drop-shadow-[0_0_15px_rgba(234,179,8,0.5)]">
+              TAXI<br/><span className="text-white text-4xl">SJ</span>
+            </div>
+            <div className="absolute -bottom-8 left-1/2 -translate-x-1/2 w-16 h-1.5 bg-slate-800 rounded-full overflow-hidden">
+              <div className="w-full h-full bg-yellow-400 animate-pulse"></div>
+            </div>
+          </div>
+        </div>
+      );
+    };
+
+    // --- CÁLCULO GPS ---
+    const haversine = (lat1, lon1, lat2, lon2) => {
+      const R = 6371e3;
+      const rad = Math.PI / 180;
+      const dLat = (lat2 - lat1) * rad;
+      const dLon = (lon2 - lon1) * rad;
+      const a = Math.sin(dLat/2) * Math.sin(dLat/2) + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLon/2) * Math.sin(dLon/2);
+      return R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a)));
+    };
+
+    const formatMoney = (val) => val.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    const formatTime = (sec) => new Date(sec * 1000).toISOString().substr(11, 8);
+    const pad2 = (v) => String(v).padStart(2, '0');
+    const formatDuration = (sec) => {
+      sec = Math.max(0, Math.floor(Number(sec) || 0));
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      const s = sec % 60;
+      if (h > 0) return `${pad2(h)}:${pad2(m)}:${pad2(s)}`;
+      return `${pad2(m)}:${pad2(s)}`;
+    };
+
+    // --- PWA SETUP ---
+    const initPWA = () => {
+      if (typeof window === 'undefined') return;
+      // prefer real manifest and service worker files
+      const link = document.createElement('link'); link.rel = 'manifest'; link.href = 'manifest.json';
+      document.head.appendChild(link);
+
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('service-worker.js').then(reg => {
+          reg.addEventListener('updatefound', () => {
+            const newWorker = reg.installing;
+            newWorker.addEventListener('statechange', () => {
+              // Só avisa se não for a primeira vez instalando (se já existe um controller)
+              if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+                window.dispatchEvent(new Event('swUpdate'));
+              }
+            });
+          });
+        }).catch(() => {});
+      }
+    };
+
+    function App() {
+      // Configuração Estruturada (B1, B2 e Auto)
+      const [config, setConfig] = useState(() => {
+        const saved = localStorage.getItem('taxiConfigV2');
+        return saved ? JSON.parse(saved) : {
+          b1: { base: 6.00, km: 3.50, min: 0.80 },
+          b2: { base: 6.00, km: 4.20, min: 1.00 },
+          auto: { enabled: false, start: "20:00", end: "06:00", fullDays: [0] }, // 0 = Domingo
+          // Fuel settings (new, isolated)
+          fuel: { type: 'gasolina', price: 6.00, kmPerL: 10 }
+        };
+      });
+      const [showSplash, setShowSplash] = useState(() => {
+        if (typeof window !== 'undefined' && sessionStorage.getItem('taxiSplashShown')) return false;
+        if (typeof window !== 'undefined') sessionStorage.setItem('taxiSplashShown', 'true');
+        return true;
+      });
+      
+      const [bandeira, setBandeira] = useState(() => {
+        try { return parseInt(localStorage.getItem('taxiBandeira')) || 1 } catch(e) { return 1 }
+      });
+      const [showSettings, setShowSettings] = useState(false);
+      const [showInstallBtn, setShowInstallBtn] = useState(() => {
+        try { return typeof window !== 'undefined' && window.innerWidth <= 480 } catch(e) { return false }
+      });
+      const [deferredPrompt, setDeferredPrompt] = useState(null);
+      const [showSummary, setShowSummary] = useState(false);
+      const [summaryData, setSummaryData] = useState(null);
+      const [isOffline, setIsOffline] = useState(!navigator.onLine);
+      const [updateAvailable, setUpdateAvailable] = useState(false);
+      const [showHistory, setShowHistory] = useState(false);
+      const [history, setHistory] = useState(() => {
+        try {
+          const saved = localStorage.getItem('taxiHistory');
+          return saved ? JSON.parse(saved) : [];
+        } catch(e) { return []; }
+      });
+      const [showMenu, setShowMenu] = useState(false);
+
+
+      // Detecta conexao com a internet
+      useEffect(() => {
+        const handleOnline = () => setIsOffline(false);
+        const handleOffline = () => setIsOffline(true);
+        window.addEventListener('online', handleOnline);
+        window.addEventListener('offline', handleOffline);
+        return () => {
+          window.removeEventListener('online', handleOnline);
+          window.removeEventListener('offline', handleOffline);
+        };
+      }, []);
+
+      // Estados da Corrida
+      const [status, setStatus] = useState('idle');
+      const [distance, setDistance] = useState(0);
+      const [waitingTime, setWaitingTime] = useState(0);
+      const [currentSpeed, setCurrentSpeed] = useState(0);
+      const currentSpeedRef = useRef(0);
+
+      const lastLoc = useRef(null);
+      const startTimeRef = useRef(null);
+      const chargingStarted = useRef(false);
+      const waitingChargeStart = useRef(null);
+      const wakeLock = useRef(null);
+      const watchId = useRef(null);
+      const timerRef = useRef(null);
+      const distanceRef = useRef(0);
+      const waitingRef = useRef(0);
+      const checkpointCounterRef = useRef(0);
+      const originLocRef = useRef(null);
+
+      // IndexedDB checkpoint helpers
+      const openDB = () => new Promise((resolve, reject) => {
+        try {
+          const req = indexedDB.open('taximetro-db', 1);
+          req.onupgradeneeded = (e) => {
+            const db = e.target.result;
+            if (!db.objectStoreNames.contains('checkpoints')) db.createObjectStore('checkpoints');
+          };
+          req.onsuccess = (e) => resolve(e.target.result);
+          req.onerror = () => reject(req.error || new Error('IndexedDB open error'));
+        } catch (err) { reject(err); }
+      });
+
+      const saveCheckpoint = async (obj) => {
+        try {
+          const db = await openDB();
+          const tx = db.transaction('checkpoints','readwrite');
+          const store = tx.objectStore('checkpoints');
+          store.put(obj, 'current');
+          await new Promise((res, rej) => { tx.oncomplete = res; tx.onerror = rej; });
+          db.close();
+        } catch (e) { console.warn('saveCheckpoint error', e); }
+      };
+
+      const loadCheckpoint = async () => {
+        try {
+          const db = await openDB();
+          const tx = db.transaction('checkpoints','readonly');
+          const store = tx.objectStore('checkpoints');
+          const req = store.get('current');
+          const result = await new Promise((res, rej) => { req.onsuccess = () => res(req.result); req.onerror = () => rej(req.error); });
+          db.close();
+          return result || null;
+        } catch (e) { return null; }
+      };
+
+      const clearCheckpoint = async () => {
+        try {
+          const db = await openDB();
+          const tx = db.transaction('checkpoints','readwrite');
+          tx.objectStore('checkpoints').delete('current');
+          await new Promise((res, rej) => { tx.oncomplete = res; tx.onerror = rej; });
+          db.close();
+        } catch (e) { console.warn('clearCheckpoint error', e); }
+      };
+
+      // keep refs in sync with state for checkpointing
+      useEffect(() => { distanceRef.current = distance; }, [distance]);
+      useEffect(() => { waitingRef.current = waitingTime; }, [waitingTime]);
+
+      const startTimer = () => {
+        if (timerRef.current) return;
+        timerRef.current = setInterval(() => {
+          const speedNow = currentSpeedRef.current || 0;
+          if (speedNow < 5) {
+            setWaitingTime(w => {
+              const nw = w + 1;
+              // if waiting exceeded free threshold and charging not started, start charging on waiting
+              if (!chargingStarted.current && nw >= WAITING_FREE_SECONDS) {
+                chargingStarted.current = true;
+                waitingChargeStart.current = nw; // waiting charge starts now (we'll subtract)
+              }
+              return nw;
+            });
+          }
+
+          // checkpoint every 5 seconds
+          checkpointCounterRef.current = (checkpointCounterRef.current || 0) + 1;
+          if (checkpointCounterRef.current >= 5) {
+            checkpointCounterRef.current = 0;
+            saveCheckpoint({
+              startTime: startTimeRef.current,
+              distance: distanceRef.current,
+              waitingTime: waitingRef.current,
+              lastLoc: lastLoc.current,
+              originLoc: originLocRef.current,
+              chargingStarted: !!chargingStarted.current,
+              waitingChargeStart: waitingChargeStart.current,
+              bandeira
+            });
+          }
+        }, 1000);
+      };
+
+      useEffect(() => { initPWA(); }, []);
+
+      // On startup, try to recover checkpointed ride
+      useEffect(() => {
+        let mounted = true;
+        (async () => {
+          try {
+            const cp = await loadCheckpoint();
+            if (!mounted || !cp) return;
+            if (cp && status === 'idle') {
+              const resume = confirm('Corrida em andamento encontrada. Deseja retomar?');
+              if (resume) {
+                setStatus('running');
+                setDistance(cp.distance || 0);
+                setWaitingTime(cp.waitingTime || 0);
+                lastLoc.current = cp.lastLoc || null;
+                originLocRef.current = cp.originLoc || null;
+                chargingStarted.current = !!cp.chargingStarted;
+                waitingChargeStart.current = cp.waitingChargeStart || null;
+                startTimeRef.current = cp.startTime || Date.now();
+                currentSpeedRef.current = cp.currentSpeed || 0;
+                setCurrentSpeed(currentSpeedRef.current);
+                requestWakeLock();
+                startGPS();
+                startTimer();
+              } else {
+                await clearCheckpoint();
+              }
+            }
+          } catch (e) {
+            console.warn('recover checkpoint', e);
+          }
+        })();
+        return () => { mounted = false };
+      }, []);
+
+      // listen for PWA install prompt
+      useEffect(() => {
+        const handler = (e) => { e.preventDefault(); setDeferredPrompt(e); setShowInstallBtn(true); };
+        window.addEventListener('beforeinstallprompt', handler);
+        return () => window.removeEventListener('beforeinstallprompt', handler);
+      }, []);
+
+      // Detecta atualização do App pelo Service Worker
+      useEffect(() => {
+        const handleUpdate = () => setUpdateAvailable(true);
+        window.addEventListener('swUpdate', handleUpdate);
+        return () => window.removeEventListener('swUpdate', handleUpdate);
+      }, []);
+
+      // Sincronização ao voltar do modo Bloqueado/Minimizado
+      useEffect(() => {
+        const handleVisibility = () => {
+          if (document.hidden) {
+            // Salva o timestamp de quando o app sumiu da tela
+            localStorage.setItem('taxiBgTime', Date.now().toString());
+          } else {
+            // App voltou para a tela!
+            const bgTime = localStorage.getItem('taxiBgTime');
+            if (bgTime && status === 'running') {
+              const timeAwaySec = Math.floor((Date.now() - parseInt(bgTime)) / 1000);
+              if (timeAwaySec > 2) {
+                // Se o carro estava parado antes de bloquear a tela, compensa o tempo perdido como "Espera"
+                if (currentSpeedRef.current < 5) {
+                  setWaitingTime(w => {
+                    const nw = w + timeAwaySec;
+                    if (!chargingStarted.current && nw >= WAITING_FREE_SECONDS) {
+                      chargingStarted.current = true;
+                      waitingChargeStart.current = nw;
+                    }
+                    return nw;
+                  });
+                }
+              }
+            }
+          }
+        };
+        document.addEventListener('visibilitychange', handleVisibility);
+        return () => document.removeEventListener('visibilitychange', handleVisibility);
+      }, [status]);
+
+      // persist selected bandeira so map page can read it
+      useEffect(() => {
+        try { localStorage.setItem('taxiBandeira', String(bandeira)); } catch(e) {}
+      }, [bandeira]);
+
+      // Lógica de Bandeira Automática
+      useEffect(() => {
+        if (!config.auto.enabled || status === 'running') return;
+
+        const checkBandeira = () => {
+          const now = new Date();
+          const day = now.getDay();
+          const timeStr = now.toLocaleTimeString('pt-BR', {hour: '2-digit', minute:'2-digit'});
+
+          if (config.auto.fullDays.includes(day)) {
+            setBandeira(2);
+            return;
+          }
+
+          const { start, end } = config.auto;
+          let isB2 = false;
+          
+          if (start > end) { // Vira a noite (ex: 20:00 às 06:00)
+            if (timeStr >= start || timeStr <= end) isB2 = true;
+          } else { // Mesmo dia
+            if (timeStr >= start && timeStr <= end) isB2 = true;
+          }
+
+          setBandeira(isB2 ? 2 : 1);
+        };
+
+        checkBandeira();
+        const interval = setInterval(checkBandeira, 60000); // Checa a cada minuto
+        return () => clearInterval(interval);
+      }, [config.auto, status]);
+
+      const requestWakeLock = async () => {
+        if ('wakeLock' in navigator) try { wakeLock.current = await navigator.wakeLock.request('screen'); } catch (e) {}
+      };
+
+      // Charging rules
+      const CHARGE_DISTANCE_THRESHOLD = 1200; // meters (1.2 km)
+      const WAITING_FREE_SECONDS = 10 * 60; // 10 minutes
+
+      const startGPS = () => {
+        if (!('geolocation' in navigator)) return alert('GPS não suportado.');
+        watchId.current = navigator.geolocation.watchPosition(pos => {
+          const { latitude, longitude, speed, accuracy } = pos.coords;
+          if (accuracy > 30) return;
+
+          const speedKmh = speed ? (speed * 3.6) : 0;
+          const rounded = Math.round(speedKmh);
+          currentSpeedRef.current = rounded;
+          setCurrentSpeed(rounded);
+
+          if (!originLocRef.current) originLocRef.current = { lat: latitude, lng: longitude };
+
+          if (lastLoc.current) {
+            const dist = haversine(lastLoc.current.lat, lastLoc.current.lng, latitude, longitude);
+            if (dist > 1) {
+              setDistance(prev => {
+                const next = prev + dist;
+                // if crossing distance threshold, start charging
+                if (!chargingStarted.current && next >= CHARGE_DISTANCE_THRESHOLD) {
+                  chargingStarted.current = true;
+                  waitingChargeStart.current = waitingTime; // start charging waiting from now
+                }
+                return next;
+              });
+            }
+          }
+          lastLoc.current = { lat: latitude, lng: longitude };
+        }, err => console.warn(err), { enableHighAccuracy: true, maximumAge: 0 });
+      };
+
+      const toggleRide = () => {
+        if (status === 'idle') {
+          setStatus('running');
+          setDistance(0); setWaitingTime(0);
+          chargingStarted.current = false; waitingChargeStart.current = null;
+          startTimeRef.current = Date.now();
+          // if user came from map, use saved pickup as initial lastLoc
+          try {
+            const pickup = localStorage.getItem('taxiPickup');
+            if (pickup) {
+              const p = JSON.parse(pickup);
+              if (p && p.lat && p.lng) {
+                lastLoc.current = { lat: p.lat, lng: p.lng };
+                originLocRef.current = { lat: p.lat, lng: p.lng };
+              }
+              localStorage.removeItem('taxiPickup');
+            } else {
+              lastLoc.current = null;
+              originLocRef.current = null;
+            }
+          } catch(e) { lastLoc.current = null; originLocRef.current = null; }
+
+          requestWakeLock();
+          startGPS();
+          startTimer();
+        } else {
+          // ending ride: snapshot summary then cleanup
+          const duration = startTimeRef.current ? Math.floor((Date.now() - startTimeRef.current)/1000) : 0;
+          const kmAtualLocal = distance / 1000;
+          const activeRatesLocal = bandeira === 1 ? config.b1 : config.b2;
+          const chargedDistanceMetersLocal = Math.max(0, distance - CHARGE_DISTANCE_THRESHOLD);
+          const valorKmLocal = (chargedDistanceMetersLocal / 1000) * activeRatesLocal.km;
+          const waitingStartLocal = waitingChargeStart.current || 0;
+          const waitingChargedSecLocal = chargingStarted.current ? Math.max(0, waitingTime - waitingStartLocal) : 0;
+          const valorEsperaLocal = (waitingChargedSecLocal / 60) * activeRatesLocal.min;
+          const totalFareLocal = activeRatesLocal.base + valorKmLocal + valorEsperaLocal;
+          // fuel cost calculation (isolated): custo = (distância / km_por_litro) * preço_combustível
+          let fuelCostLocal = 0;
+          try {
+            const kmPerL = (config && config.fuel && Number(config.fuel.kmPerL)) || 0;
+            const price = (config && config.fuel && Number(config.fuel.price)) || 0;
+            if (kmPerL > 0) fuelCostLocal = (kmAtualLocal / kmPerL) * price;
+          } catch (e) { fuelCostLocal = 0 }
+
+          const newRecord = {
+            id: Date.now(),
+            date: new Date().toISOString(),
+            distance: kmAtualLocal,
+            duration,
+            waitingTime,
+            fare: totalFareLocal,
+            fuelCost: fuelCostLocal,
+            bandeira
+          };
+          const newHistory = [newRecord, ...history].slice(0, 50); // Mantém as últimas 50 corridas
+          setHistory(newHistory);
+          try { localStorage.setItem('taxiHistory', JSON.stringify(newHistory)); } catch(e){}
+
+          setSummaryData({ distance: kmAtualLocal, waitingTime, duration, fare: totalFareLocal, fuelCost: fuelCostLocal, origin: originLocRef.current, destination: lastLoc.current });
+          setShowSummary(true);
+
+          setStatus('idle');
+          if (watchId.current) { navigator.geolocation.clearWatch(watchId.current); watchId.current = null }
+          if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null }
+          if (wakeLock.current) { try { wakeLock.current.release(); } catch(e) {} wakeLock.current = null }
+          // clear persisted checkpoint on successful ride end
+          try { clearCheckpoint(); } catch(e) {}
+          startTimeRef.current = null;
+        }
+      };
+
+      // Cálculo Dinâmico Baseado na Bandeira Ativa com regras de threshold
+      const activeRates = bandeira === 1 ? config.b1 : config.b2;
+      const kmAtual = distance / 1000;
+      // distance charged only after threshold
+      const chargedDistanceMeters = Math.max(0, distance - CHARGE_DISTANCE_THRESHOLD);
+      const valorKm = (chargedDistanceMeters / 1000) * activeRates.km;
+      // waiting time charged only after chargingStarted; if charging started due to distance, waitingChargeStart records waiting at that moment
+      let valorEspera = 0;
+      if (chargingStarted.current) {
+        const waitingStart = waitingChargeStart.current || 0;
+        const waitingChargedSec = Math.max(0, waitingTime - waitingStart);
+        valorEspera = (waitingChargedSec / 60) * activeRates.min;
+      }
+      const totalFare = activeRates.base + valorKm + valorEspera;
+
+      const handleSaveConfig = () => {
+        localStorage.setItem('taxiConfigV2', JSON.stringify(config));
+        setShowSettings(false);
+      };
+
+      const toggleDay = (dayIndex) => {
+        const days = config.auto.fullDays;
+        const newDays = days.includes(dayIndex) ? days.filter(d => d !== dayIndex) : [...days, dayIndex];
+        setConfig({...config, auto: {...config.auto, fullDays: newDays}});
+      };
+
+      const diasSemana = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'];
+
+      const shareApp = async (text) => {
+        try {
+          if (navigator.share) {
+            await navigator.share({ title: 'Taxímetro SJ', text: text || 'Taxímetro SJ', url: window.location.href });
+          } else if (navigator.clipboard) {
+            await navigator.clipboard.writeText(text || window.location.href);
+            alert('Link copiado para a área de transferência');
+          } else {
+            prompt('Copiar link', window.location.href);
+          }
+        } catch(e) {}
+      };
+
+      const handleInstall = async () => {
+        if (!deferredPrompt) {
+          try {
+            alert('Para instalar: abra o menu do navegador e escolha "Instalar" ou "Adicionar à tela inicial".');
+          } catch(e) {}
+          return;
+        }
+        deferredPrompt.prompt();
+        try { await deferredPrompt.userChoice; } catch(e) {}
+        setDeferredPrompt(null); setShowInstallBtn(false);
+      };
+
+      return (
+        <>
+        {/* ANIMAÇÃO DE ABERTURA */}
+        {showSplash && <SplashScreen onComplete={() => setShowSplash(false)} />}
+        <div className="h-[100dvh] w-full max-w-2xl mx-auto flex flex-col justify-between p-4 sm:p-6 bg-slate-950">
+          
+          {/* TOPO: HEADER + MENU OCULTO */}
+          <div className="relative z-40 shrink-0">
+            <header className="flex justify-between items-center bg-slate-900 p-4 rounded-2xl border border-slate-800 gap-4">
+              <div className="font-black text-yellow-500 tracking-wider text-xl leading-none shrink-0 relative">
+                TAXI<br/><span className="text-white text-sm">SJ</span>
+                {isOffline && <span className="absolute -top-1 -right-12 bg-red-600 text-white text-[9px] px-1.5 py-0.5 rounded font-bold uppercase tracking-wider">Offline</span>}
+              </div>
+              
+              <button 
+                onClick={() => setShowMenu(!showMenu)} 
+                className={`w-12 h-12 flex items-center justify-center rounded-xl text-slate-300 transition-all ${showMenu ? 'bg-slate-700 shadow-inner' : 'bg-slate-800 active:bg-slate-700'}`}
+              >
+                <IconDots/>
+              </button>
+            </header>
+
+            {/* ABA DE BOTÕES (MENU HORIZONTAL EXPANSÍVEL) */}
+            <div className={`transition-all duration-300 ease-in-out overflow-hidden ${showMenu ? 'max-h-40 opacity-100 mt-2' : 'max-h-0 opacity-0 mt-0'}`}>
+              <div className="bg-slate-900 p-3 rounded-2xl border border-slate-800 shadow-xl flex flex-wrap justify-center sm:justify-start items-center gap-2 sm:gap-3">
+                <button 
+                  disabled={config.auto.enabled && status === 'idle'}
+                  onClick={() => { setBandeira(1); setShowMenu(false); }} 
+                  className={`w-12 h-12 shrink-0 rounded-xl font-black text-lg transition-colors ${bandeira === 1 ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-500'} ${config.auto.enabled ? 'opacity-50' : ''}`}
+                >B1</button>
+                <button 
+                  disabled={config.auto.enabled && status === 'idle'}
+                  onClick={() => { setBandeira(2); setShowMenu(false); }} 
+                  className={`w-12 h-12 shrink-0 rounded-xl font-black text-lg transition-colors ${bandeira === 2 ? 'bg-orange-600 text-white' : 'bg-slate-800 text-slate-500'} ${config.auto.enabled ? 'opacity-50' : ''}`}
+                >B2</button>
+                <button onClick={() => { window.location.href = 'map.html'; setShowMenu(false); }} className="w-12 h-12 shrink-0 flex items-center justify-center bg-slate-800 rounded-xl text-slate-300 active:bg-slate-700">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20.5 3.5l-5.5 2-6-2-6 2v13l6-2 6 2 5.5-2v-13z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                </button>
+                <button onClick={() => { setShowHistory(true); setShowMenu(false); }} className="w-12 h-12 shrink-0 flex items-center justify-center bg-slate-800 rounded-xl text-slate-300 active:bg-slate-700">
+                  <IconList/>
+                </button>
+                <button onClick={() => { setShowSettings(true); setShowMenu(false); }} className="w-12 h-12 shrink-0 flex items-center justify-center bg-slate-800 rounded-xl text-slate-300 active:bg-slate-700">
+                  <IconSettings/>
+                </button>
+                <button onClick={() => { shareApp(`Taxímetro SJ — instale o app ou acesse pelo link`); setShowMenu(false); }} className="w-12 h-12 shrink-0 flex items-center justify-center bg-slate-800 rounded-xl text-slate-300 active:bg-slate-700">
+                  <IconShare/>
+                </button>
+                {(showInstallBtn || updateAvailable) && (
+                  <button onClick={() => { if(updateAvailable) window.location.reload(); else handleInstall(); setShowMenu(false); }} className={`w-12 h-12 shrink-0 flex items-center justify-center rounded-xl text-slate-900 font-bold active:scale-95 transition-all ${updateAvailable ? 'bg-blue-400 animate-pulse shadow-[0_0_15px_rgba(96,165,250,0.5)]' : 'bg-yellow-400'}`}>
+                    {updateAvailable ? <IconUpdate/> : <IconInstall/>}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* DISPLAY PRINCIPAL */}
+          <main className="flex-1 flex flex-col items-center justify-center my-3 bg-slate-900 rounded-3xl border border-slate-800 shadow-2xl relative overflow-hidden">
+            <div className="absolute top-4 w-full flex justify-between px-6">
+              <div className="flex gap-2 items-center">
+                <span className="text-slate-500 font-bold uppercase tracking-widest text-xs">Valor Total</span>
+                <span className="text-[10px] font-black px-2 py-0.5 rounded uppercase bg-slate-800 text-slate-300 border border-slate-700">
+                  B{bandeira}
+                </span>
+              </div>
+              <span className={`text-xs font-bold px-2 py-1 rounded uppercase ${config.auto.enabled ? 'bg-green-900/50 text-green-400' : 'bg-slate-800 text-slate-500'}`}>
+                {config.auto.enabled ? 'Auto ON' : 'Manual'}
+              </span>
+            </div>
+            
+            <div className="text-[4.5rem] sm:text-[6rem] font-black tracking-tighter text-yellow-400 leading-none mt-8 w-full text-center px-2 truncate">
+              {formatMoney(totalFare)}
+            </div>
+            
+            <div className="flex w-full justify-between px-4 sm:px-8 mt-10">
+              <div className="text-center w-1/3">
+                <div className="text-slate-500 text-[10px] sm:text-xs font-bold uppercase mb-1">Distância</div>
+                <div className="text-xl sm:text-2xl font-bold text-white">{kmAtual.toFixed(2)}<span className="text-xs text-slate-400 ml-1">km</span></div>
+              </div>
+              <div className="text-center border-x border-slate-800 w-1/3">
+                <div className="text-slate-500 text-[10px] sm:text-xs font-bold uppercase mb-1">Velocidade</div>
+                <div className="text-xl sm:text-2xl font-bold text-white">{currentSpeed}<span className="text-xs text-slate-400 ml-1">km/h</span></div>
+              </div>
+              <div className="text-center w-1/3">
+                <div className="text-slate-500 text-[10px] sm:text-xs font-bold uppercase mb-1">Espera</div>
+                  <div className="text-xl sm:text-2xl font-bold text-red-400">{formatDuration(waitingTime)}</div>
+              </div>
+            </div>
+          </main>
+
+          {/* BOTAO CONTROLE */}
+          <button 
+            id="btnToggleRide"
+            onClick={toggleRide}
+            className={`w-full min-h-[56px] py-4 rounded-2xl flex items-center justify-center gap-3 font-black text-lg sm:text-xl uppercase tracking-widest transition-all active:scale-95 ${status === 'idle' ? 'bg-green-600 text-white' : 'bg-red-600 text-white shadow-[0_0_20px_rgba(220,38,38,0.4)]'}`}
+          >
+            {status === 'idle' ? <><IconPlay/> Iniciar Corrida</> : <><IconSquare/> Encerrar</>}
+          </button>
+
+          {/* RESUMO DA CORRIDA */}
+          {showSummary && summaryData && (
+            <div className="fixed inset-0 bg-slate-950/90 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+              <div className="bg-slate-900 w-full max-w-md rounded-3xl border border-slate-700 p-6 shadow-2xl">
+                <h3 className="text-center text-slate-400 text-[10px] uppercase font-black tracking-widest mb-2">Resumo da Corrida</h3>
+                
+                {/* Valor Total Gigante */}
+                <div className="text-center font-black text-5xl sm:text-6xl text-yellow-400 mb-6 drop-shadow-md">
+                  {formatMoney(summaryData.fare)}
+                </div>
+
+                {/* Tempo e Distância Horizontais */}
+                <div className="flex justify-center gap-8 mb-6 border-y border-slate-800 py-4">
+                  <div className="text-center">
+                    <div className="text-slate-500 text-[10px] uppercase font-bold tracking-widest mb-1">Distância</div>
+                    <div className="font-bold text-xl text-white">{summaryData.distance.toFixed(2)} <span className="text-sm text-slate-400">km</span></div>
+                  </div>
+                  <div className="text-center">
+                    <div className="text-slate-500 text-[10px] uppercase font-bold tracking-widest mb-1">Tempo</div>
+                    <div className="font-bold text-xl text-white">{formatDuration(summaryData.duration)}</div>
+                  </div>
+                </div>
+
+                {/* Endereços Origem e Destino */}
+                <div className="bg-slate-800/50 rounded-2xl p-4 mb-6 relative border border-slate-700/50">
+                  <div className="flex gap-3 items-start">
+                    <div className="mt-1.5 w-2.5 h-2.5 rounded-full bg-blue-500 shrink-0 shadow-[0_0_8px_rgba(59,130,246,0.8)]"></div>
+                    <div className="flex flex-col min-w-0">
+                      <span className="text-[9px] text-slate-500 uppercase font-bold tracking-widest">Origem</span>
+                      <span className="text-sm font-medium text-slate-200 leading-tight"><AddressLabel coords={summaryData.origin} fallback="Local de partida indisponível" /></span>
+                    </div>
+                  </div>
+                  <div className="absolute left-[21px] top-8 bottom-8 w-[2px] bg-slate-700/50 rounded-full"></div>
+                  <div className="flex gap-3 items-start mt-4">
+                    <div className="mt-1.5 w-2.5 h-2.5 rounded-full bg-green-500 shrink-0 shadow-[0_0_8px_rgba(34,197,94,0.8)]"></div>
+                    <div className="flex flex-col min-w-0">
+                      <span className="text-[9px] text-slate-500 uppercase font-bold tracking-widest">Destino</span>
+                      <span className="text-sm font-medium text-slate-200 leading-tight"><AddressLabel coords={summaryData.destination} fallback="Local de destino indisponível" /></span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Botões de Ação */}
+                <div className="flex gap-3">
+                  <button onClick={() => { shareApp(`Resumo da viagem (Taxímetro SJ): ${formatMoney(summaryData.fare)} — ${summaryData.distance.toFixed(2)} km`); }} className="flex-1 bg-blue-600 hover:bg-blue-500 min-h-[52px] rounded-xl font-bold text-sm uppercase tracking-widest transition-colors shadow-lg shadow-blue-900/20">Compartilhar</button>
+                  <button onClick={() => setShowSummary(false)} className="flex-1 bg-slate-700 hover:bg-slate-600 min-h-[52px] rounded-xl font-bold text-sm uppercase tracking-widest transition-colors">Fechar</button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* MODAL DE HISTÓRICO */}
+          {showHistory && (
+            <div className="fixed inset-0 bg-slate-950/95 backdrop-blur-sm flex items-end sm:items-center justify-center z-50 p-2 sm:p-4">
+              <div className="bg-slate-900 w-full max-w-lg rounded-3xl border border-slate-700 shadow-2xl flex flex-col max-h-[90vh]">
+                <div className="p-5 border-b border-slate-800 flex justify-between items-center shrink-0">
+                  <h2 className="text-xl font-black text-white">Histórico</h2>
+                  <button onClick={() => setShowHistory(false)} className="text-yellow-500 font-bold uppercase text-base relative after:absolute after:inset-[-16px] after:content-['']">Fechar</button>
+                </div>
+                <div className="p-5 overflow-y-auto space-y-3 pb-10 flex-1">
+                  {history.length === 0 ? (
+                    <div className="text-slate-500 text-center py-10 font-bold">Nenhuma corrida registrada.</div>
+                  ) : (
+                    history.map(ride => (
+                      <div key={ride.id} className="bg-slate-800 rounded-2xl p-4 flex flex-col gap-2">
+                        <div className="flex justify-between items-center border-b border-slate-700 pb-2">
+                          <span className="text-xs text-slate-400 font-bold">{new Date(ride.date).toLocaleString('pt-BR')}</span>
+                          <span className="text-xs bg-slate-700 text-slate-300 px-2 py-1 rounded font-bold">B{ride.bandeira || 1}</span>
+                        </div>
+                        <div className="flex justify-between items-center mt-1">
+                          <div className="flex flex-col">
+                            <span className="text-[10px] text-slate-400 uppercase font-bold">Total</span>
+                            <span className="text-lg font-black text-yellow-400">{formatMoney(ride.fare)}</span>
+                          </div>
+                          <div className="flex flex-col text-right">
+                            <span className="text-[10px] text-slate-400 uppercase font-bold">Dist. / Tempo</span>
+                            <span className="text-sm font-bold text-white">{ride.distance.toFixed(2)} km • {formatDuration(ride.duration)}</span>
+                          </div>
+                        </div>
+                        {ride.fuelCost > 0 && (
+                          <div className="flex justify-between items-center mt-2 pt-2 border-t border-slate-700/50">
+                            <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">Custo Combustível Estimado</span>
+                            <span className="text-xs font-bold text-red-400">-{formatMoney(ride.fuelCost)}</span>
+                          </div>
+                        )}
+                      </div>
+                    ))
+                  )}
+                </div>
+                {history.length > 0 && (
+                  <div className="p-4 border-t border-slate-800 shrink-0">
+                    <button onClick={() => { if(confirm('Apagar todo o histórico?')) { setHistory([]); localStorage.removeItem('taxiHistory'); } }} className="w-full bg-red-900/50 text-red-400 hover:bg-red-900/70 min-h-[48px] py-3 rounded-xl font-bold text-sm uppercase tracking-widest transition-colors">Limpar Histórico</button>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* MODAL DE CONFIGURAÇÃO OTIMIZADO */}
+          {showSettings && (
+            <div className="fixed inset-0 bg-slate-950/95 backdrop-blur-sm flex items-end sm:items-center justify-center z-50 p-2 sm:p-4">
+              <div className="bg-slate-900 w-full max-w-lg rounded-3xl border border-slate-700 shadow-2xl flex flex-col max-h-[90vh]">
+                
+                <div className="p-5 border-b border-slate-800 flex justify-between items-center shrink-0">
+                  <h2 className="text-xl font-black text-white">Configurações</h2>
+                  <button onClick={handleSaveConfig} className="text-yellow-500 font-bold uppercase text-base relative after:absolute after:inset-[-16px] after:content-['']">Fechar</button>
+                </div>
+
+                <div className="p-5 overflow-y-auto space-y-8 pb-10">
+                  {/* SEÇÃO B1 */}
+                  <div>
+                    <h3 className="text-blue-400 font-black tracking-widest uppercase mb-3 flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-blue-500"></span> Bandeira 1</h3>
+                    <div className="grid grid-cols-3 gap-4">
+                      <div><label className="text-[10px] text-slate-400 font-bold uppercase">Bandeirada</label><input type="number" step="0.01" value={config.b1.base} onChange={e => setConfig({...config, b1: {...config.b1, base: parseFloat(e.target.value)||0}})} className="w-full bg-slate-800 text-white p-3 min-h-[48px] rounded-xl mt-2 font-bold text-base text-center"/></div>
+                      <div><label className="text-[10px] text-slate-400 font-bold uppercase">Tarifa/Km</label><input type="number" step="0.01" value={config.b1.km} onChange={e => setConfig({...config, b1: {...config.b1, km: parseFloat(e.target.value)||0}})} className="w-full bg-slate-800 text-white p-3 min-h-[48px] rounded-xl mt-2 font-bold text-base text-center"/></div>
+                      <div><label className="text-[10px] text-slate-400 font-bold uppercase">Tarifa/Min</label><input type="number" step="0.01" value={config.b1.min} onChange={e => setConfig({...config, b1: {...config.b1, min: parseFloat(e.target.value)||0}})} className="w-full bg-slate-800 text-white p-3 min-h-[48px] rounded-xl mt-2 font-bold text-base text-center"/></div>
+                    </div>
+                  </div>
+
+                  {/* SEÇÃO B2 */}
+                  <div>
+                    <h3 className="text-orange-400 font-black tracking-widest uppercase mb-3 flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-orange-500"></span> Bandeira 2</h3>
+                    <div className="grid grid-cols-3 gap-4">
+                      <div><label className="text-[10px] text-slate-400 font-bold uppercase">Bandeirada</label><input type="number" step="0.01" value={config.b2.base} onChange={e => setConfig({...config, b2: {...config.b2, base: parseFloat(e.target.value)||0}})} className="w-full bg-slate-800 text-white p-3 min-h-[48px] rounded-xl mt-2 font-bold text-base text-center"/></div>
+                      <div><label className="text-[10px] text-slate-400 font-bold uppercase">Tarifa/Km</label><input type="number" step="0.01" value={config.b2.km} onChange={e => setConfig({...config, b2: {...config.b2, km: parseFloat(e.target.value)||0}})} className="w-full bg-slate-800 text-white p-3 min-h-[48px] rounded-xl mt-2 font-bold text-base text-center"/></div>
+                      <div><label className="text-[10px] text-slate-400 font-bold uppercase">Tarifa/Min</label><input type="number" step="0.01" value={config.b2.min} onChange={e => setConfig({...config, b2: {...config.b2, min: parseFloat(e.target.value)||0}})} className="w-full bg-slate-800 text-white p-3 min-h-[48px] rounded-xl mt-2 font-bold text-base text-center"/></div>
+                    </div>
+                  </div>
+
+                  <hr className="border-slate-800"/>
+
+                  {/* SEÇÃO AUTOMÁTICA */}
+                  <div>
+                    <div className="flex justify-between items-center mb-4">
+                      <h3 className="text-green-400 font-black tracking-widest uppercase flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-green-500"></span> Auto B2</h3>
+                      <button onClick={() => setConfig({...config, auto: {...config.auto, enabled: !config.auto.enabled}})} className={`w-14 h-7 rounded-full transition-colors relative after:absolute after:inset-[-12px] after:content-[''] ${config.auto.enabled ? 'bg-green-500' : 'bg-slate-700'}`}>
+                        <span className={`absolute top-1 w-5 h-5 bg-white rounded-full transition-all ${config.auto.enabled ? 'left-8' : 'left-1'}`}></span>
+                      </button>
+                    </div>
+
+                    <div className={`space-y-5 transition-opacity ${config.auto.enabled ? 'opacity-100' : 'opacity-30 pointer-events-none'}`}>
+                      <div className="flex gap-4">
+                        <div className="flex-1">
+                          <label className="text-[10px] text-slate-400 font-bold uppercase">Hora Início B2</label>
+                          <input type="time" value={config.auto.start} onChange={e => setConfig({...config, auto: {...config.auto, start: e.target.value}})} className="w-full bg-slate-800 text-white p-3 min-h-[48px] rounded-xl mt-2 font-bold text-base text-center appearance-none"/>
+                        </div>
+                        <div className="flex-1">
+                          <label className="text-[10px] text-slate-400 font-bold uppercase">Hora Fim B2</label>
+                          <input type="time" value={config.auto.end} onChange={e => setConfig({...config, auto: {...config.auto, end: e.target.value}})} className="w-full bg-slate-800 text-white p-3 min-h-[48px] rounded-xl mt-2 font-bold text-base text-center appearance-none"/>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="text-[10px] text-slate-400 font-bold uppercase block mb-2">Dias Inteiros na B2 (Ex: Domingos)</label>
+                        <div className="flex flex-wrap justify-between">
+                          {diasSemana.map((dia, idx) => {
+                            const isAtivo = config.auto.fullDays.includes(idx);
+                            return (
+                              <button key={idx} onClick={() => toggleDay(idx)} className={`w-12 h-12 rounded-full font-bold text-base transition-colors ${isAtivo ? 'bg-orange-500 text-white' : 'bg-slate-800 text-slate-500'}`}>
+                                {dia}
+                              </button>
+                            )
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* SEÇÃO COMBUSTÍVEL (novo, isolado) */}
+                  <div>
+                    <h3 className="text-amber-400 font-black tracking-widest uppercase mb-3 flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-amber-500"></span> Combustível</h3>
+                    <div className="grid grid-cols-3 gap-4">
+                      <div className="col-span-1">
+                        <label className="text-[10px] text-slate-400 font-bold uppercase">Tipo</label>
+                        <select value={(config.fuel && config.fuel.type) || 'gasolina'} onChange={e => setConfig({...config, fuel: {...(config.fuel||{}), type: e.target.value}})} className="w-full bg-slate-800 text-white p-3 min-h-[48px] rounded-xl mt-2 font-bold text-base text-center">
+                          <option value="gasolina">Gasolina</option>
+                          <option value="alcool">Álcool</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="text-[10px] text-slate-400 font-bold uppercase">Preço (R$/L)</label>
+                        <input type="number" step="0.01" value={(config.fuel && config.fuel.price) || 0} onChange={e => setConfig({...config, fuel: {...(config.fuel||{}), price: parseFloat(e.target.value)||0}})} className="w-full bg-slate-800 text-white p-3 min-h-[48px] rounded-xl mt-2 font-bold text-base text-center"/>
+                      </div>
+                      <div>
+                        <label className="text-[10px] text-slate-400 font-bold uppercase">Consumo (km/L)</label>
+                        <input type="number" step="0.1" value={(config.fuel && config.fuel.kmPerL) || 0} onChange={e => setConfig({...config, fuel: {...(config.fuel||{}), kmPerL: parseFloat(e.target.value)||0}})} className="w-full bg-slate-800 text-white p-3 min-h-[48px] rounded-xl mt-2 font-bold text-base text-center"/>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="p-4 border-t border-slate-800 shrink-0">
+                  <button onClick={handleSaveConfig} className="w-full bg-blue-600 hover:bg-blue-500 min-h-[56px] py-4 rounded-xl font-black text-lg uppercase tracking-widest text-white transition-colors">
+                    Salvar Configurações
+                  </button>
+                </div>
+
+              </div>
+            </div>
+          )}
+        </div>
+        </>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
